@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Ultimate VR Captions HUD</title>
+<style>
+body {
+  margin: 0;
+  overflow: hidden;
+  background: black;
+  font-family: Arial, sans-serif;
+  color: white;
+}
+
+/* Floating VR captions */
+#captions {
+  position: fixed;
+  bottom: 15%;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(0,0,0,0.4);
+  padding: 12px 25px;
+  border-radius: 12px;
+  font-size: 2.2em;
+  max-width: 90%;
+  text-align: center;
+  line-height: 1.4em;
+  z-index: 9999;
+  color: #ffffcc;
+  text-shadow: 2px 2px 5px rgba(0,0,0,0.8);
+}
+
+/* Sidebar for unknown words & history */
+#sidebar {
+  position: fixed;
+  top: 5%;
+  right: 2%;
+  width: 300px;
+  max-height: 90%;
+  background: rgba(0,0,0,0.7);
+  padding: 15px;
+  overflow-y: auto;
+  border-radius: 10px;
+  z-index: 9999;
+}
+
+#sidebar h2 {
+  margin-top: 0;
+  font-size: 1.2em;
+  text-align: center;
+  border-bottom: 1px solid white;
+  padding-bottom: 5px;
+}
+
+.wordEntry {
+  display: flex;
+  gap: 5px;
+  margin-bottom: 5px;
+}
+
+.wordEntry input {
+  flex: 1;
+  padding: 2px 5px;
+  font-size: 0.9em;
+}
+
+.wordEntry button {
+  padding: 2px 5px;
+  font-size: 0.85em;
+  cursor: pointer;
+}
+
+#history {
+  margin-top: 10px;
+  font-size: 0.85em;
+}
+</style>
+</head>
+<body>
+
+<div id="captions">Waiting for Japanese speech...</div>
+
+<div id="sidebar">
+  <h2>Unknown Words</h2>
+  <div id="unknownWords"></div>
+  <h2>Learned Words</h2>
+  <div id="history"></div>
+</div>
+
+<script>
+const captions = document.getElementById('captions');
+const unknownWordsDiv = document.getElementById('unknownWords');
+const historyDiv = document.getElementById('history');
+
+// Persistent dictionary
+let dictionary = JSON.parse(localStorage.getItem('vrCaptionsDictionary')) || {
+  "こんにちは": "Hello",
+  "さようなら": "Goodbye",
+  "ありがとう": "Thank you",
+  "はい": "Yes",
+  "いいえ": "No",
+  "ゲーム": "Game",
+  "すごい": "Amazing",
+  "助けて": "Help"
+};
+
+// Unknown words tracked in session
+let unknownWordsSet = new Set();
+
+// Save dictionary to localStorage
+function saveDictionary() {
+  localStorage.setItem('vrCaptionsDictionary', JSON.stringify(dictionary));
+  updateHistoryUI();
+}
+
+// Translate Japanese with inline highlighting for unknown words
+function translateJapanese(text) {
+  const words = text.split(/\s|、|。/);
+  const translatedWords = words.map(w => {
+    if (!w) return '';
+    if (dictionary[w]) return dictionary[w];
+    else {
+      unknownWordsSet.add(w);
+      return `[${w}]`;
+    }
+  });
+  updateUnknownWordsUI();
+  return translatedWords.join(' ');
+}
+
+// Update sidebar for unknown words
+function updateUnknownWordsUI() {
+  unknownWordsDiv.innerHTML = '';
+  unknownWordsSet.forEach(w => {
+    const div = document.createElement('div');
+    div.className = 'wordEntry';
+
+    const span = document.createElement('span');
+    span.innerText = w;
+
+    const input = document.createElement('input');
+    input.placeholder = 'English translation';
+
+    const addBtn = document.createElement('button');
+    addBtn.innerText = 'Add';
+    addBtn.onclick = () => {
+      if (input.value.trim()) {
+        dictionary[w] = input.value.trim();
+        unknownWordsSet.delete(w);
+        saveDictionary();
+        updateUnknownWordsUI();
+      }
+    };
+
+    const deleteBtn = document.createElement('button');
+    deleteBtn.innerText = 'Delete';
+    deleteBtn.onclick = () => {
+      unknownWordsSet.delete(w);
+      updateUnknownWordsUI();
+    };
+
+    div.appendChild(span);
+    div.appendChild(input);
+    div.appendChild(addBtn);
+    div.appendChild(deleteBtn);
+    unknownWordsDiv.appendChild(div);
+  });
+}
+
+// Update learned words panel
+function updateHistoryUI() {
+  historyDiv.innerHTML = '';
+  Object.keys(dictionary).forEach(k => {
+    const div = document.createElement('div');
+    div.className = 'wordEntry';
+
+    const span = document.createElement('span');
+    span.innerText = `${k} → ${dictionary[k]}`;
+
+    // Edit button
+    const editBtn = document.createElement('button');
+    editBtn.innerText = 'Edit';
+    editBtn.onclick = () => {
+      const newTranslation = prompt(`Edit translation for "${k}":`, dictionary[k]);
+      if (newTranslation && newTranslation.trim()) {
+        dictionary[k] = newTranslation.trim();
+        saveDictionary();
+        updateHistoryUI();
+      }
+    };
+
+    // Delete button
+    const deleteBtn = document.createElement('button');
+    deleteBtn.innerText = 'Delete';
+    deleteBtn.onclick = () => {
+      if (confirm(`Delete "${k} → ${dictionary[k]}"?`)) {
+        delete dictionary[k];
+        saveDictionary();
+        updateHistoryUI();
+      }
+    };
+
+    div.appendChild(span);
+    div.appendChild(editBtn);
+    div.appendChild(deleteBtn);
+    historyDiv.appendChild(div);
+  });
+}
+
+// Initialize history panel
+updateHistoryUI();
+
+// Speech recognition
+if (!('webkitSpeechRecognition' in window)) {
+  captions.innerText = "Browser does not support Speech Recognition.";
+} else {
+  const recognition = new webkitSpeechRecognition();
+  recognition.lang = "ja-JP";
+  recognition.continuous = true;
+  recognition.interimResults = true;
+
+  recognition.onresult = function(event) {
+    let transcript = '';
+    for (let i = event.resultIndex; i < event.results.length; ++i) {
+      transcript += event.results[i][0].transcript;
+    }
+    captions.innerHTML = translateJapanese(transcript);
+  };
+
+  recognition.onerror = function(event) {
+    console.error("Speech recognition error:", event.error);
+  };
+
+  recognition.start();
+}
+
+// VR HUD adjustments
+window.addEventListener('keydown', e => {
+  switch(e.key) {
+    case '+': captions.style.fontSize = parseFloat(captions.style.fontSize || 2.2) + 0.2 + 'em'; break;
+    case '-': captions.style.fontSize = parseFloat(captions.style.fontSize || 2.2) - 0.2 + 'em'; break;
+    case 'ArrowUp': captions.style.bottom = (parseInt(captions.style.bottom) || 15) + 2 + '%'; break;
+    case 'ArrowDown': captions.style.bottom = (parseInt(captions.style.bottom) || 15) - 2 + '%'; break;
+  }
+});
+</script>
+
+</body>
+</html>
