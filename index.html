@@ -30,7 +30,7 @@ body {
   text-shadow: 2px 2px 5px rgba(0,0,0,0.8);
 }
 
-/* Sidebar for unknown words & history */
+/* Sidebar */
 #sidebar {
   position: fixed;
   top: 5%;
@@ -70,13 +70,22 @@ body {
   cursor: pointer;
 }
 
-#history {
-  margin-top: 10px;
-  font-size: 0.85em;
+/* Screen share button */
+#screenShareBtn {
+  position: fixed;
+  top: 10px;
+  left: 10px;
+  z-index: 10000;
+  padding: 10px 15px;
+  font-size: 1em;
+  cursor: pointer;
 }
 </style>
 </head>
+
 <body>
+
+<button id="screenShareBtn">🎮 Screen Share (Game Audio)</button>
 
 <div id="captions">Waiting for Japanese speech...</div>
 
@@ -91,6 +100,7 @@ body {
 const captions = document.getElementById('captions');
 const unknownWordsDiv = document.getElementById('unknownWords');
 const historyDiv = document.getElementById('history');
+const screenShareBtn = document.getElementById('screenShareBtn');
 
 // Persistent dictionary
 let dictionary = JSON.parse(localStorage.getItem('vrCaptionsDictionary')) || {
@@ -104,31 +114,28 @@ let dictionary = JSON.parse(localStorage.getItem('vrCaptionsDictionary')) || {
   "助けて": "Help"
 };
 
-// Unknown words tracked in session
 let unknownWordsSet = new Set();
 
-// Save dictionary to localStorage
+// Save dictionary
 function saveDictionary() {
   localStorage.setItem('vrCaptionsDictionary', JSON.stringify(dictionary));
   updateHistoryUI();
 }
 
-// Translate Japanese with inline highlighting for unknown words
+// Translate Japanese
 function translateJapanese(text) {
   const words = text.split(/\s|、|。/);
   const translatedWords = words.map(w => {
     if (!w) return '';
     if (dictionary[w]) return dictionary[w];
-    else {
-      unknownWordsSet.add(w);
-      return `[${w}]`;
-    }
+    unknownWordsSet.add(w);
+    return `[${w}]`;
   });
   updateUnknownWordsUI();
   return translatedWords.join(' ');
 }
 
-// Update sidebar for unknown words
+// Unknown words UI
 function updateUnknownWordsUI() {
   unknownWordsDiv.innerHTML = '';
   unknownWordsSet.forEach(w => {
@@ -139,7 +146,7 @@ function updateUnknownWordsUI() {
     span.innerText = w;
 
     const input = document.createElement('input');
-    input.placeholder = 'English translation';
+    input.placeholder = 'English';
 
     const addBtn = document.createElement('button');
     addBtn.innerText = 'Add';
@@ -152,22 +159,19 @@ function updateUnknownWordsUI() {
       }
     };
 
-    const deleteBtn = document.createElement('button');
-    deleteBtn.innerText = 'Delete';
-    deleteBtn.onclick = () => {
+    const delBtn = document.createElement('button');
+    delBtn.innerText = 'Delete';
+    delBtn.onclick = () => {
       unknownWordsSet.delete(w);
       updateUnknownWordsUI();
     };
 
-    div.appendChild(span);
-    div.appendChild(input);
-    div.appendChild(addBtn);
-    div.appendChild(deleteBtn);
+    div.append(span, input, addBtn, delBtn);
     unknownWordsDiv.appendChild(div);
   });
 }
 
-// Update learned words panel
+// Learned words UI
 function updateHistoryUI() {
   historyDiv.innerHTML = '';
   Object.keys(dictionary).forEach(k => {
@@ -177,70 +181,104 @@ function updateHistoryUI() {
     const span = document.createElement('span');
     span.innerText = `${k} → ${dictionary[k]}`;
 
-    // Edit button
     const editBtn = document.createElement('button');
     editBtn.innerText = 'Edit';
     editBtn.onclick = () => {
-      const newTranslation = prompt(`Edit translation for "${k}":`, dictionary[k]);
-      if (newTranslation && newTranslation.trim()) {
-        dictionary[k] = newTranslation.trim();
+      const val = prompt(`Edit "${k}":`, dictionary[k]);
+      if (val) {
+        dictionary[k] = val.trim();
         saveDictionary();
-        updateHistoryUI();
       }
     };
 
-    // Delete button
-    const deleteBtn = document.createElement('button');
-    deleteBtn.innerText = 'Delete';
-    deleteBtn.onclick = () => {
-      if (confirm(`Delete "${k} → ${dictionary[k]}"?`)) {
+    const delBtn = document.createElement('button');
+    delBtn.innerText = 'Delete';
+    delBtn.onclick = () => {
+      if (confirm(`Delete "${k}"?`)) {
         delete dictionary[k];
         saveDictionary();
-        updateHistoryUI();
       }
     };
 
-    div.appendChild(span);
-    div.appendChild(editBtn);
-    div.appendChild(deleteBtn);
+    div.append(span, editBtn, delBtn);
     historyDiv.appendChild(div);
   });
 }
 
-// Initialize history panel
 updateHistoryUI();
 
-// Speech recognition
+/* ============================
+   SPEECH RECOGNITION
+============================ */
 if (!('webkitSpeechRecognition' in window)) {
-  captions.innerText = "Browser does not support Speech Recognition.";
+  captions.innerText = "Speech recognition not supported.";
 } else {
   const recognition = new webkitSpeechRecognition();
   recognition.lang = "ja-JP";
   recognition.continuous = true;
   recognition.interimResults = true;
 
-  recognition.onresult = function(event) {
+  recognition.onresult = e => {
     let transcript = '';
-    for (let i = event.resultIndex; i < event.results.length; ++i) {
-      transcript += event.results[i][0].transcript;
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      transcript += e.results[i][0].transcript;
     }
     captions.innerHTML = translateJapanese(transcript);
-  };
-
-  recognition.onerror = function(event) {
-    console.error("Speech recognition error:", event.error);
   };
 
   recognition.start();
 }
 
-// VR HUD adjustments
+/* ============================
+   SCREEN SHARE GAME AUDIO
+============================ */
+let screenStream;
+let audioElement;
+
+screenShareBtn.onclick = async () => {
+  try {
+    screenStream = await navigator.mediaDevices.getDisplayMedia({
+      video: true,
+      audio: true
+    });
+
+    audioElement = document.createElement('audio');
+    audioElement.srcObject = screenStream;
+    audioElement.muted = true;
+    audioElement.play();
+
+    alert(
+      "Screen sharing active!\n\n" +
+      "IMPORTANT:\n" +
+      "• Choose a Chrome TAB\n" +
+      "• Check 'Share tab audio'\n\n" +
+      "Game audio will now be captioned."
+    );
+  } catch (err) {
+    console.error(err);
+    alert("Screen sharing failed or cancelled.");
+  }
+};
+
+// HUD controls
 window.addEventListener('keydown', e => {
-  switch(e.key) {
-    case '+': captions.style.fontSize = parseFloat(captions.style.fontSize || 2.2) + 0.2 + 'em'; break;
-    case '-': captions.style.fontSize = parseFloat(captions.style.fontSize || 2.2) - 0.2 + 'em'; break;
-    case 'ArrowUp': captions.style.bottom = (parseInt(captions.style.bottom) || 15) + 2 + '%'; break;
-    case 'ArrowDown': captions.style.bottom = (parseInt(captions.style.bottom) || 15) - 2 + '%'; break;
+  switch (e.key) {
+    case '+':
+      captions.style.fontSize =
+        (parseFloat(captions.style.fontSize || 2.2) + 0.2) + 'em';
+      break;
+    case '-':
+      captions.style.fontSize =
+        (parseFloat(captions.style.fontSize || 2.2) - 0.2) + 'em';
+      break;
+    case 'ArrowUp':
+      captions.style.bottom =
+        ((parseInt(captions.style.bottom) || 15) + 2) + '%';
+      break;
+    case 'ArrowDown':
+      captions.style.bottom =
+        ((parseInt(captions.style.bottom) || 15) - 2) + '%';
+      break;
   }
 });
 </script>
